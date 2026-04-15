@@ -1,0 +1,9 @@
+# PyTorch 神经风格迁移依赖
+torch>=1.9.0
+torchvision>=0.10.0
+numpy>=1.19.0
+Pillow>=8.0.0
+matplotlib>=3.3.0
+
+# 可选：用于显示进度
+tqdm>=4.60.0
