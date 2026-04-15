@@ -1,5 +1,30 @@
+# 图像文件
 images/*.png
+
+
+
+
+# 预训练模型
+pretrained-model/
+
+# 临时文件
 *.ipynb
 *.md
 __pycache__/
-pretrained-model/*.pth
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.venv/
+ENV/
+env.bak/
+venv.bak/
+
+# IDE文件
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
