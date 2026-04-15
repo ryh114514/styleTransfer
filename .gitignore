@@ -1,4 +1,5 @@
 images/*.png
 *.ipynb
 *.md
-_pycache__/
+__pycache__/
+pretrained-model/*.pth
