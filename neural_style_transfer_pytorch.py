@@ -28,8 +28,8 @@ warnings.filterwarnings('ignore')
 
 # ==================== 配置参数 ====================
 # 在这里设置你的图片路径
-CONTENT_IMAGE_PATH = "images/resized-微信图片_20240804162631.jpg"          # 内容图片路径
-STYLE_IMAGE_PATH = "images/2724.jpg_wh860.jpg"             # 风格图片路径
+CONTENT_IMAGE_PATH = "images/0f7fbfe0eb947322027ac7deb4ff02ed.jpg"          # 内容图片路径
+STYLE_IMAGE_PATH = "images/屏幕截图 2025-10-18 171132.jpg"             # 风格图片路径
 OUTPUT_DIR = "output_pytorch/"                    # 输出目录
 MODEL_CACHE_DIR = "model_cache/"                  # 模型缓存目录
 
@@ -357,7 +357,13 @@ if __name__ == "__main__":
     try:
         choice=1000
         choice = input("输入迭代次数（默认1000次）: ")
-        
+        # 获取图片高度
+        height_input = input("输入图片高度（默认300）: ")
+        IMAGE_HEIGHT = int(height_input) if height_input else 300
+
+        # 获取图片宽度
+        width_input = input("输入图片宽度（默认400）: ")
+        IMAGE_WIDTH = int(width_input) if width_input else 400
         if choice.isdigit():
             choice = int(choice)
             if choice <= 0:

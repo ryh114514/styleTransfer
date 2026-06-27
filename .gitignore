@@ -1,5 +1,18 @@
 # 图像文件
-images/*.png
+*.png
+*.jpg
+*.jpeg
+
+# 模型文件
+*.pth
+
+# 输出目录
+output/
+output_pytorch/
+
+# 图片目录
+images/
+val2017/
 
 
 

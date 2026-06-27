@@ -1,0 +1,29 @@
+这个实验报告以MobileStyleNet/下的内容为主，你需要以latex格式输入到一个txt文件下，我会使用overleaf生成pdf
+以下为主要内容：
+1、介绍MobileStyleNet/下的风格迁移模型的原理与结构
+2、展示训练过程：风格图 images\2724.jpg_wh860.jpg 内容图 MobileStyleNet\val2017(coco2017_val 5000张图，随机取1/10获得的500张图片)
+   展示MobileStyleNet\training_curve.png MobileStyleNet\training_metrics.png，使用了10轮早停，风格损失参数为20000，初始学习率为默认值，学习率调度策略，
+   ，使用
+DEFAULT_STYLE_LAYERS = ['conv1_1', 'conv1_2','conv2_1', 'conv2_2','conv3_1', 'conv3_2','conv4_1', 'conv4_2','conv5_1','conv5_2']
+
+DEFAULT_CONTENT_LAYER = 'conv4_2'
+每轮训练时间约21秒 实际训练10轮以内就可达到比较稳定的结果
+并告知MobileStyleNet\training_log.csv作为附件另行提交
+3、展示训练结果
+    最终损失
+    模型帧率
+    MobileStyleNet\Figure_1.png作为效果图 images\2724.jpg_wh860.jpg为风格图
+    模型优点：轻量、快，适合移动端部署，但是无法移动端训练、后续可将vgg19模型替换为mobileNet用于提取特征计算损失并加快训练
+4、AdaIN路线(无实验，使用预训练模型)
+    原理
+    优点：训练完成后，可以直接输入风格图和内容图进行风格迁移,无需针对不同风格进行再训练，可自行条件风格参数
+    缺点：效果有限，images\微信图片_20260428152001_394_89.jpg与AdaIN\result.png对照(风格参数为1)
+5、风格迁移原论文方案，直接迭代图片
+    原理(附上实验参数，包括使用的层，风格权重)
+    优点：效果好 images\2724.jpg_wh860.jpg风格图 images\微信图片_20260428152001_394_89.jpg内容图 氦气\final_result.png结果图
+    缺点：慢，而且效果也不是损失越低越好 images\屏幕截图 2025-10-18 171132.jpg风格图 output_pytorch\final_result.png结果图 output_pytorch\iteration_600.png中间过程的某张图，但是效果更好
+6、结语
+    简单介绍 Qwen-Image-i2L路线，说明硬件不够，无法尝试
+    打算结合MobileStyleNet和AdaIN路线，开发一个手机实时风格滤镜软件，其中MobileStyleNet训练可由后端进行，3min内返回移动端模型
+
+    

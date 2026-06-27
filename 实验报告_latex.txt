@@ -1,0 +1,544 @@
+% ============================================================
+% 神经风格迁移实验报告
+% 编译方式: XeLaTeX
+% ============================================================
+\documentclass{article}
+
+% ---------- 中文支持 ----------
+\usepackage[fontset=mac]{ctex}
+% 注意：使用 XeLaTeX 编译
+% Overleaf 上使用 fontset=mac（macOS 字体）或 fontset=ubuntu
+% 如果还不行，可以尝试 fontset=adobe 或 fontset=founder
+
+% ---------- 页面设置 ----------
+\usepackage[top=2.5cm, bottom=2.5cm, left=3cm, right=3cm]{geometry}
+
+% ---------- 常用宏包 ----------
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx} % Required for inserting images
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{hyperref}
+\usepackage{float}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{multirow}
+\usepackage{array}
+
+% ---------- 代码块样式 ----------
+\lstset{
+    basicstyle=\small\ttfamily,
+    numbers=left,
+    numberstyle=\tiny,
+    frame=single,
+    breaklines=true,
+    backgroundcolor=\color{gray!5},
+    keywordstyle=\color{blue},
+    commentstyle=\color{green!60!black},
+    stringstyle=\color{red}
+}
+
+% ---------- 超链接 ----------
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue,
+    citecolor=blue
+}
+
+% ---------- 标题 ----------
+\title{风格迁移}
+\author{yuhang ren}
+\date{May 2026}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+
+\vspace{1cm}
+
+\begin{center}
+    \large
+    实验内容：基于深度学习的图像风格迁移 \\
+    涵盖方法：MobileStyleNet、AdaIN、原始迭代式风格迁移 \\
+    实验日期：2026年5月
+\end{center}
+
+\newpage
+\tableofcontents
+\newpage
+
+% ============================================================
+\section{Introduction}
+% ============================================================
+
+本实验旨在探索和比较三种不同的神经风格迁移方法：
+
+\begin{enumerate}
+    \item \textbf{MobileStyleNet}：轻量级风格迁移网络，适合移动端部署，针对特定风格进行训练。
+    \item \textbf{AdaIN（Adaptive Instance Normalization）}：任意风格实时迁移方法，使用预训练编码器-解码器架构。
+    \item \textbf{原始迭代式风格迁移}：基于Gatys等人论文的方法，直接优化图像像素。
+\end{enumerate}
+
+实验环境配置如下：
+
+\begin{itemize}
+    \item 操作系统：Windows 11
+    \item 深度学习框架：PyTorch
+    \item GPU：NVIDIA GeForce RTX 4060（8GB VRAM）
+    \item CPU：Intel Core i5-13400
+    \item Python版本：3.10
+\end{itemize}
+
+% ============================================================
+\section{MobileStyleNet：轻量级风格迁移}
+% ============================================================
+
+\subsection{模型原理与网络结构}
+
+MobileStyleNet 是一种针对移动端部署设计的轻量级风格迁移网络。其核心思想是使用一个参数量极小的全卷积网络，学习将输入内容图像转换为特定风格的图像。网络结构如图~\ref{fig:mobilenet_structure} 所示。
+
+\begin{figure}[H]
+    \centering
+    \begin{minipage}{0.9\textwidth}
+    \centering
+    \begin{lstlisting}[language=Python, caption=MobileStyleNet 网络结构, label=code:mobilenet]
+MobileNet(
+  (model): Sequential(
+    (0): Conv2d(3, 32, kernel_size=7, stride=1, padding=3)
+    (1): InstanceNorm2d(32, affine=True)
+    (2): ReLU
+    (3-4): Bottleneck(32, 64, stride=2)
+    (5-6): Bottleneck(64, 128, stride=2)
+    (7-11): Bottleneck(128, 128, stride=1) x 5
+    (12): UpsampleConv(128, 64)
+    (13): UpsampleConv(64, 32)
+    (14): Conv2d(32, 3, kernel_size=7)
+  )
+)
+    \end{lstlisting}
+    \end{minipage}
+    \caption{MobileStyleNet 网络结构}
+    \label{fig:mobilenet_structure}
+\end{figure}
+
+网络由三个主要部分组成：
+
+\begin{enumerate}
+    \item \textbf{下采样阶段}：初始卷积层将3通道输入映射到32维特征空间，随后两个 Bottleneck 模块逐步将空间尺寸缩小2倍，通道数增至128。
+    \item \textbf{残差阶段}：5个 Bottleneck 残差块（stride=1）保持特征图尺寸不变，学习风格化所需的特征变换。
+    \item \textbf{上采样阶段}：两个 UpsampleConv 模块逐步恢复原始分辨率，最终通过7×7卷积输出3通道风格化图像。
+\end{enumerate}
+
+Bottleneck 模块采用 MobileNetV2 风格的倒残差结构（Inverted Residual），使用深度可分离卷积（Depthwise Separable Convolution）大幅减少参数量。每个 Bottleneck 包含：
+
+\begin{itemize}
+    \item 1×1 升维卷积（扩展通道数）
+    \item 3×3 深度可分离卷积（空间特征提取）
+    \item 1×1 降维卷积（恢复通道数）
+    \item 残差连接（当输入输出尺寸匹配时）
+\end{itemize}
+
+Instance Normalization 替代 Batch Normalization，更适合风格迁移任务，因为它对单个样本进行归一化，能更好地保留风格特征。
+
+\subsection{训练配置}
+
+\subsubsection{训练数据}
+
+\begin{itemize}
+    \item \textbf{内容数据集}：COCO 2017验证集子集（500张图片），从原始5000张验证集中随机抽取1/10获得。
+    \item \textbf{风格图像}：\texttt{images/2724.jpg\_wh860.jpg}（如图~\ref{fig:style_2724}所示）。
+    \item \textbf{图像尺寸}：256×256。
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\textwidth]{images/2724.jpg_wh860.jpg}
+    \caption{训练使用的风格图像}
+    \label{fig:style_2724}
+\end{figure}
+
+\subsubsection{损失函数}
+
+损失函数由内容损失和风格损失两部分组成：
+
+\begin{equation}
+    \mathcal{L}_{\text{total}} = \alpha \cdot \mathcal{L}_{\text{content}} + \beta \cdot \mathcal{L}_{\text{style}}
+\end{equation}
+
+其中 $\alpha = 1.0$ 为内容权重，$\beta = 20000$ 为风格权重。
+
+\textbf{内容损失}使用 VGG19 的 conv4\_2 层特征图的均方误差（MSE）：
+
+\begin{equation}
+    \mathcal{L}_{\text{content}} = \frac{1}{2} \sum_{i,j} \left( F_{ij}^{\text{gen}} - F_{ij}^{\text{content}} \right)^2
+\end{equation}
+
+\textbf{风格损失}使用多个 VGG19 层的 Gram 矩阵差异：
+
+\begin{equation}
+    \mathcal{L}_{\text{style}} = \sum_{l \in S} w_l \cdot \frac{1}{4N_l^2M_l^2} \sum_{i,j} \left( G_{ij}^{l,\text{gen}} - G_{ij}^{l,\text{style}} \right)^2
+\end{equation}
+
+其中 $S$ 为风格层集合，$G^l$ 为第 $l$ 层的 Gram 矩阵，$N_l$ 和 $M_l$ 分别为该层的通道数和特征图尺寸。
+
+使用的 VGG19 层配置如下：
+
+\begin{lstlisting}[language=Python]
+DEFAULT_STYLE_LAYERS = [
+    'conv1_1', 'conv1_2',
+    'conv2_1', 'conv2_2',
+    'conv3_1', 'conv3_2',
+    'conv4_1', 'conv4_2',
+    'conv5_1', 'conv5_2'
+]
+DEFAULT_CONTENT_LAYER = 'conv4_2'
+\end{lstlisting}
+
+\subsubsection{训练超参数}
+
+\begin{table}[H]
+    \centering
+    \caption{MobileStyleNet 训练超参数}
+    \label{tab:hyperparams}
+    \begin{tabular}{lc}
+        \toprule
+        超参数 & 值 \\
+        \midrule
+        初始学习率 & 0.001 \\
+        学习率调度 & Cosine Annealing（$T_{\max} = \text{epochs} \times \text{batch\_num}$，$\eta_{\min} = 0.0001$） \\
+        Batch Size & 8 \\
+        优化器 & Adam \\
+        风格权重 $\beta$ & 20000 \\
+        内容权重 $\alpha$ & 1.0 \\
+        Early Stopping 耐心值 & 10轮 \\
+        最大训练轮数 & 100 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsection{训练过程与结果分析}
+
+\subsubsection{损失曲线分析}
+
+训练共进行了106轮（达到最大轮数），每轮训练时间约21秒。图~\ref{fig:training_curve} 展示了训练过程中的损失变化曲线。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{MobileStyleNet/training_curve.png}
+    \caption{MobileStyleNet 训练损失曲线（逐迭代步）}
+    \label{fig:training_curve}
+\end{figure}
+
+图~\ref{fig:training_metrics} 展示了每轮的平均加权损失和训练耗时。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{MobileStyleNet/training_metrics.png}
+    \caption{每轮平均加权损失与训练耗时}
+    \label{fig:training_metrics}
+\end{figure}
+
+从损失曲线可以观察到：
+
+\begin{itemize}
+    \item 训练初期（第1-10轮）损失下降迅速，总损失从232.85降至205.64，风格加权损失从29.74降至7.75。
+    \item 第10-50轮损失下降趋缓，风格加权损失从7.75降至6.25，内容损失基本稳定在193-194附近。
+    \item 第50轮以后损失进入平台期，风格加权损失缓慢下降至约5.77，内容损失缓慢下降至约192。
+    \item 每轮训练时间稳定在21秒左右，后期略有增加（约23秒），可能与系统负载有关。
+\end{itemize}
+
+\subsubsection{最终损失}
+
+训练结束时（第106轮）的损失值：
+
+\begin{itemize}
+    \item 平均总损失：198.27
+    \item 平均内容损失（原始）：192.48
+    \item 平均内容加权损失：192.48（$\alpha = 1.0$）
+    \item 平均风格损失（原始）：0.000289
+    \item 平均风格加权损失：5.78（$\beta = 20000$）
+\end{itemize}
+
+\subsubsection{模型帧率测试}
+
+训练完成后，从内容数据集中随机抽取20张图片进行推理速度测试，结果如下：
+
+\begin{itemize}
+    \item 测试图片数：20张
+    \item 总推理耗时：0.1420秒
+    \item \textbf{平均帧率：140.85 FPS}
+\end{itemize}
+
+该帧率表明 MobileStyleNet 完全满足实时处理需求（>30 FPS），适合移动端部署。
+
+\subsubsection{风格迁移效果}
+
+图~\ref{fig:figure1} 展示了 MobileStyleNet 的风格迁移效果。
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{MobileStyleNet/Figure_1.png}
+    \caption{MobileStyleNet 风格迁移效果（风格图：2724.jpg\_wh860.jpg）}
+    \label{fig:figure1}
+\end{figure}
+
+\subsection{模型优缺点分析}
+
+\textbf{优点：}
+
+\begin{itemize}
+    \item \textbf{轻量高效}：模型参数量小，推理速度快（140+ FPS），适合移动端和嵌入式设备部署。
+    \item \textbf{训练快速}：使用500张图片训练106轮仅需约35分钟，可在3分钟内返回可用模型。
+    \item \textbf{效果稳定}：训练过程收敛平稳，风格化效果一致。
+\end{itemize}
+
+\textbf{缺点与改进方向：}
+
+\begin{itemize}
+    \item \textbf{无法移动端训练}：训练过程依赖 VGG19 计算损失，VGG19 参数量大（约143M），无法在移动设备上运行。
+    \item \textbf{单风格限制}：每个模型只能学习一种风格，切换风格需要重新训练。
+    \item \textbf{改进方向}：可将 VGG19 替换为 MobileNet 等轻量网络用于特征提取，实现端到端的移动端训练。
+\end{itemize}
+
+% ============================================================
+\section{AdaIN：任意风格实时迁移}
+% ============================================================
+
+\subsection{原理介绍}
+
+AdaIN（Adaptive Instance Normalization）由 Huang 等人提出，论文标题为 \textit{Arbitrary Style Transfer in Real-time with Adaptive Instance Normalization}。其核心思想是通过对齐内容特征和风格特征的均值和标准差来实现风格迁移。
+
+AdaIN 层的计算公式如下：
+
+\begin{equation}
+    \text{AdaIN}(x, y) = \sigma(y) \left( \frac{x - \mu(x)}{\sigma(x)} \right) + \mu(y)
+\end{equation}
+
+其中 $x$ 为内容特征，$y$ 为风格特征，$\mu(\cdot)$ 和 $\sigma(\cdot)$ 分别为均值和标准差。
+
+整个流程为：
+
+\begin{enumerate}
+    \item 使用预训练 VGG19 编码器分别提取内容图和风格图的特征（到 relu4\_1 层）。
+    \item 在特征空间执行 AdaIN 操作，将内容特征的统计量对齐到风格特征。
+    \item 使用预训练解码器将 AdaIN 后的特征解码为图像。
+\end{enumerate}
+
+\subsection{实验结果}
+
+本实验使用预训练模型（\texttt{vgg\_normalised.pth} 和 \texttt{decoder.pth}），无需额外训练。风格强度参数 $\alpha = 1.0$。
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[b]{0.45\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{images/微信图片_20260428152001_394_89.jpg}
+        \caption{内容图像}
+        \label{fig:adain_content}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.45\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{AdaIN/result.png}
+        \caption{AdaIN 结果（$\alpha=1.0$）}
+        \label{fig:adain_result}
+    \end{subfigure}
+    \caption{AdaIN 风格迁移效果}
+    \label{fig:adain}
+\end{figure}
+
+\subsection{优缺点分析}
+
+\textbf{优点：}
+
+\begin{itemize}
+    \item \textbf{任意风格}：训练完成后可直接输入任意风格图和内容图进行迁移，无需针对每种风格重新训练。
+    \item \textbf{实时性}：单次前向传播即可完成风格迁移，速度快。
+    \item \textbf{风格强度可控}：通过参数 $\alpha$（0~1）调节风格化程度。
+\end{itemize}
+
+\textbf{缺点：}
+
+\begin{itemize}
+    \item \textbf{效果有限}：相比原始迭代方法，风格化细节不够丰富，纹理迁移不够精细。
+    \item \textbf{依赖预训练模型}：编码器和解码器需要预训练权重。
+\end{itemize}
+
+% ============================================================
+\section{原始迭代式风格迁移}
+% ============================================================
+
+\subsection{原理介绍}
+
+该方法基于 Gatys 等人2016年发表的经典论文 \textit{A Neural Algorithm of Artistic Style}。与 MobileStyleNet 和 AdaIN 不同，该方法不训练生成网络，而是直接优化图像像素。
+
+核心思想：随机初始化一张噪声图像，通过最小化内容损失和风格损失来迭代更新像素值，使生成图像在内容上接近内容图、在风格上接近风格图。
+
+\subsection{实验参数}
+
+\begin{table}[H]
+    \centering
+    \caption{原始迭代式风格迁移实验参数}
+    \label{tab:original_params}
+    \begin{tabular}{lc}
+        \toprule
+        参数 & 值 \\
+        \midrule
+        内容层 & conv4\_2（索引21） \\
+        风格层 & conv1\_1, conv1\_2, conv2\_1, conv2\_2, conv3\_1, conv3\_2, conv4\_1, conv4\_2, conv5\_1, conv5\_2 \\
+        内容权重 $\alpha$ & 1 \\
+        风格权重 $\beta$ & $10^7$ \\
+        学习率 & 0.1 \\
+        学习率调度 & Cosine Annealing（$\eta_{\min}=0.005$） \\
+        优化器 & Adam（$\beta_1=0.85, \beta_2=0.99$） \\
+        迭代次数 & 1000 \\
+        图像尺寸 & 400×300 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsection{实验结果}
+
+\subsubsection{实验一：莫奈风格迁移}
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[b]{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{images/2724.jpg_wh860.jpg}
+        \caption{风格图（莫奈）}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{images/微信图片_20260428152001_394_89.jpg}
+        \caption{内容图}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{氦气/final_result.png}
+        \caption{结果图}
+    \end{subfigure}
+    \caption{原始迭代法——莫奈风格迁移效果}
+    \label{fig:original_monet}
+\end{figure}
+
+\subsubsection{实验二：抽象风格迁移}
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[b]{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{images/屏幕截图 2025-10-18 171132.jpg}
+        \caption{风格图（抽象）}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{output_pytorch/final_result.png}
+        \caption{最终结果（1000次迭代）}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{output_pytorch/iteration_600.png}
+        \caption{中间结果（600次迭代）}
+    \end{subfigure}
+    \caption{原始迭代法——抽象风格迁移效果}
+    \label{fig:original_abstract}
+\end{figure}
+
+\subsection{优缺点分析}
+
+\textbf{优点：}
+
+\begin{itemize}
+    \item \textbf{效果最好}：直接优化像素可以生成细节丰富、风格化程度高的图像，效果通常优于前两种方法。
+    \item \textbf{灵活性高}：可以精细调节各风格层的权重，实现不同的风格化效果。
+\end{itemize}
+
+\textbf{缺点：}
+
+\begin{itemize}
+    \item \textbf{速度极慢}：每次风格迁移需要数百到数千次迭代优化，单张图片需要数分钟。
+    \item \textbf{效果非单调}：如图~\ref{fig:original_abstract} 所示，600次迭代的结果可能比1000次更好，说明损失最低并不等同于视觉效果最佳，需要人工选择最佳迭代点。
+    \item \textbf{无法复用}：每次生成新图像都需要从头优化，无法保存模型。
+\end{itemize}
+
+% ============================================================
+\section{三种方法对比总结}
+% ============================================================
+
+\begin{table}[H]
+    \centering
+    \caption{三种风格迁移方法对比}
+    \label{tab:comparison}
+    \begin{tabular}{p{3cm} p{3.5cm} p{3.5cm} p{3.5cm}}
+        \toprule
+        特性 & MobileStyleNet & AdaIN & 原始迭代法 \\
+        \midrule
+        是否需要训练 & 是（针对每风格） & 否（使用预训练） & 否（直接优化像素） \\
+        推理速度 & 极快（140+ FPS） & 快 & 极慢（数分钟/张） \\
+        风格化效果 & 良好 & 一般 & 优秀 \\
+        多风格支持 & 否（单风格/模型） & 是（任意风格） & 是（任意风格） \\
+        移动端部署 & 适合 & 较适合 & 不适合 \\
+        模型大小 & 小（~1MB） & 中等（~50MB） & 无模型 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+% ============================================================
+\section{结语与展望}
+% ============================================================
+
+\subsection{Qwen-Image-i2L 路线探索}
+
+本实验还尝试探索了 Qwen-Image-i2L（通义千问图像生成模型）路线，但由于硬件条件限制（需要大显存GPU，模型权重约18-20GB），未能完成实际实验。
+
+该路线的原理与前述三种传统风格迁移方法完全不同。传统方法（MobileStyleNet、AdaIN、原始迭代法）均基于 VGG 等 CNN 网络提取特征，通过匹配内容特征和风格特征的统计量来实现风格迁移。而 Qwen-Image-i2L 采用 \textbf{图生 LoRA（Low-Rank Adaptation）} 的方案：
+
+\begin{enumerate}
+    \item \textbf{图像编码阶段}：使用 SigLIP2-G384 和 DINOv3-7B 两个大规模视觉模型对风格图片进行编码，提取高层次的语义和风格特征，生成风格 embedding。
+    \item \textbf{LoRA 解码阶段}：使用 Qwen-Image-i2L-Style 解码器将风格 embedding 转换为 LoRA 参数（.safetensors 格式）。
+    \item \textbf{文生图适配}：生成的 LoRA 参数可直接加载到 Qwen-Image 等文生图模型中，使用文本提示词（Prompt）生成具有指定风格的图像。
+\end{enumerate}
+
+该路线的核心优势在于：
+
+\begin{itemize}
+    \item \textbf{风格与内容解耦}：LoRA 参数仅编码风格信息，生成时通过文本 Prompt 控制内容，实现任意内容与指定风格的组合。
+    \item \textbf{可复用性强}：一次生成的 LoRA 参数可反复用于不同的文生图任务。
+    \item \textbf{风格质量高}：基于大规模预训练模型，风格捕捉能力远超传统方法。
+\end{itemize}
+
+然而，该方案对硬件要求极高（需要约20GB存储空间下载模型权重，推理时需要16GB+显存），受限于实验条件未能实际运行。
+
+\subsection{未来工作展望}
+
+基于本实验的成果，计划开发一个手机实时风格滤镜软件，技术方案如下：
+
+\begin{itemize}
+    \item \textbf{前端}：移动端应用，使用 MobileStyleNet 进行实时风格化推理。
+    \item \textbf{后端}：服务器端负责 MobileStyleNet 的训练，用户上传风格图后，后端在3分钟内完成训练并返回移动端模型。
+    \item \textbf{结合 AdaIN}：利用 AdaIN 的任意风格能力，为用户提供快速预览功能，再根据用户选择的风格进行 MobileStyleNet 的针对性训练，兼顾速度与效果。
+\end{itemize}
+
+该方案充分发挥了 MobileStyleNet 的轻量高效优势和 AdaIN 的灵活性，实现了从快速预览到高质量定制的完整工作流。
+
+% ============================================================
+\section{附件说明}
+% ============================================================
+
+\begin{itemize}
+    \item \texttt{MobileStyleNet/training\_log.csv}：完整训练日志，包含每轮的损失值和训练耗时。
+    \item \texttt{MobileStyleNet/training\_curve.png}：逐迭代步的损失曲线图。
+    \item \texttt{MobileStyleNet/training\_metrics.png}：每轮平均加权损失与耗时图。
+    \item \texttt{MobileStyleNet/Figure\_1.png}：MobileStyleNet 风格迁移效果图。
+    \item \texttt{MobileStyleNet/my\_style.pth}：训练好的 MobileStyleNet 模型权重。
+\end{itemize}
+
+\end{document}
